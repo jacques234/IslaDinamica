@@ -31,6 +31,7 @@ public partial class IslandWindow : Window
     private readonly WeatherService _weather;
     private readonly GitHubUpdateService _updates;
     private readonly SystemStatsService _systemStats;
+    private readonly TrayIconService _tray;
     private readonly DispatcherTimer _clockTimer;
     private readonly DispatcherTimer _hoverTimer;
     private readonly DispatcherTimer _flashTimer;
@@ -56,7 +57,8 @@ public partial class IslandWindow : Window
         NotificationPreferencesStore notificationPrefs,
         WeatherService weather,
         GitHubUpdateService updates,
-        SystemStatsService systemStats)
+        SystemStatsService systemStats,
+        TrayIconService tray)
     {
         InitializeComponent();
 
@@ -66,11 +68,17 @@ public partial class IslandWindow : Window
         _weather = weather;
         _updates = updates;
         _systemStats = systemStats;
+        _tray = tray;
         _media.Changed += OnMediaChanged;
         _notifications.Received += OnNotificationReceived;
         _weather.Changed += OnWeatherChanged;
         _updates.UpdateAvailable += OnUpdateAvailable;
         _systemStats.Changed += OnSystemStatsChanged;
+        _tray.SettingsRequested += (_, _) => OpenNotificationSettings();
+        _tray.CheckUpdatesRequested += (_, _) => CheckForUpdates();
+        _tray.OpenUpdateRequested += (_, _) => OpenUpdateDownload();
+        _tray.UninstallRequested += (_, _) => RequestUninstall();
+        _tray.ExitRequested += (_, _) => System.Windows.Application.Current.Shutdown();
 
         _expandStoryboard = (Storyboard)FindResource("ExpandStoryboard");
         _collapseStoryboard = (Storyboard)FindResource("CollapseStoryboard");
@@ -219,7 +227,11 @@ public partial class IslandWindow : Window
             ArtworkBytes: null));
     }
 
-    private async void OnCheckUpdates(object sender, RoutedEventArgs e)
+    private void OnCheckUpdates(object sender, RoutedEventArgs e) => CheckForUpdates();
+
+    private void OnOpenUpdate(object sender, RoutedEventArgs e) => OpenUpdateDownload();
+
+    public async void CheckForUpdates()
     {
         var result = await _updates.CheckAsync(announceIfUpToDate: true);
         if (!result.IsAvailable)
@@ -238,7 +250,7 @@ public partial class IslandWindow : Window
         // If available, UpdateAvailable event already flashes the island.
     }
 
-    private void OnOpenUpdate(object sender, RoutedEventArgs e)
+    public void OpenUpdateDownload()
     {
         var url = _pendingUpdate?.InstallerUrl ?? _pendingUpdate?.ReleaseUrl;
         if (string.IsNullOrWhiteSpace(url))
@@ -260,6 +272,40 @@ public partial class IslandWindow : Window
         }
     }
 
+    public void OpenNotificationSettings()
+    {
+        if (_settingsWindow is { IsVisible: true })
+        {
+            _settingsWindow.Activate();
+            return;
+        }
+
+        _settingsWindow = new NotificationSettingsWindow(_notifications, _notificationPrefs)
+        {
+            Owner = this
+        };
+        _settingsWindow.Closed += (_, _) => _settingsWindow = null;
+        _settingsWindow.Show();
+    }
+
+    public void RequestUninstall()
+    {
+        if (!UninstallLauncher.TryLaunch())
+        {
+            BeginNotificationFlash(new IslandNotification(
+                AppId: "IslaDinamica.Uninstall",
+                AppName: "Isla Dinámica",
+                Title: "Desinstalador no encontrado",
+                Body: "Usá Configuración → Aplicaciones",
+                CreatedAt: DateTimeOffset.Now,
+                NativeId: 0,
+                ArtworkBytes: null));
+            return;
+        }
+
+        System.Windows.Application.Current.Shutdown();
+    }
+
     private void RefreshUpdateMenu()
     {
         var available = _pendingUpdate?.IsAvailable == true
@@ -269,12 +315,14 @@ public partial class IslandWindow : Window
             _pendingUpdate = _updates.LastResult;
         }
 
-        OpenUpdateMenuItem.IsEnabled = available
+        var canOpen = available
             && (!string.IsNullOrWhiteSpace(_pendingUpdate?.InstallerUrl)
                 || !string.IsNullOrWhiteSpace(_pendingUpdate?.ReleaseUrl));
-        OpenUpdateMenuItem.Header = available
+        OpenUpdateMenuItem.IsEnabled = canOpen;
+        OpenUpdateMenuItem.Header = canOpen
             ? $"Abrir descarga ({_pendingUpdate!.LatestVersion})"
             : "Abrir descarga de actualización";
+        _tray.SetUpdateAvailable(canOpen, _pendingUpdate?.LatestVersion);
     }
 
     private void OnMediaChanged(object? sender, MediaSnapshot snapshot)
@@ -496,21 +544,8 @@ public partial class IslandWindow : Window
         }
     }
 
-    private void OnOpenNotificationSettings(object sender, RoutedEventArgs e)
-    {
-        if (_settingsWindow is { IsVisible: true })
-        {
-            _settingsWindow.Activate();
-            return;
-        }
-
-        _settingsWindow = new NotificationSettingsWindow(_notifications, _notificationPrefs)
-        {
-            Owner = this
-        };
-        _settingsWindow.Closed += (_, _) => _settingsWindow = null;
-        _settingsWindow.Show();
-    }
+    private void OnOpenNotificationSettings(object sender, RoutedEventArgs e) =>
+        OpenNotificationSettings();
 
     private void UpdateHoverState()
     {

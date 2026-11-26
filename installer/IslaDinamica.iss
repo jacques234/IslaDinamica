@@ -2,7 +2,7 @@
 ; Build with scripts\build-installer.ps1 (publishes then compiles this script).
 
 #define MyAppName "Isla Dinámica"
-#define MyAppVersion "0.1.2"
+#define MyAppVersion "0.1.3"
 #define MyAppPublisher "IslaDinamica"
 #define MyAppExeName "IslaDinamica.exe"
 #define MyAppId "IslaDinamica.Desktop"
@@ -23,6 +23,8 @@ WizardStyle=modern
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+Uninstallable=yes
+UninstallDisplayName={#MyAppName}
 UninstallDisplayIcon={app}\{#MyAppExeName}
 CloseApplications=yes
 SetupLogging=yes

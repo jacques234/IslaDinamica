@@ -25,6 +25,7 @@ Estado actual: cápsula flotante + clima (Open-Meteo) + reproductor de medios (S
 - [x] Instalador Inno Setup (self-contained)
 - [x] Detección de nuevas versiones vía GitHub Releases
 - [x] CPU / RAM / disco al expandir + borde por carga alta
+- [x] Icono en bandeja del sistema + desinstalador desde menú
 - [ ] Arranque con Windows (ya opcional en el instalador; falta toggle en app)
 - [ ] Ventana de ajustes general (posición, tamaño, módulos activos)
 - [ ] Más módulos enchufables a la cápsula

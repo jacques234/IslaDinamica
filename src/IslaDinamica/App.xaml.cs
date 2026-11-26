@@ -16,6 +16,7 @@ public partial class App : Application
     private WeatherService? _weather;
     private GitHubUpdateService? _updates;
     private SystemStatsService? _systemStats;
+    private TrayIconService? _tray;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -34,6 +35,7 @@ public partial class App : Application
         _weather = new WeatherService(Dispatcher);
         _updates = new GitHubUpdateService(Dispatcher, UpdateFeedOptions.Load());
         _systemStats = new SystemStatsService(Dispatcher);
+        _tray = new TrayIconService();
 
         var window = new IslandWindow(
             _media,
@@ -41,13 +43,15 @@ public partial class App : Application
             _notificationPrefs,
             _weather,
             _updates,
-            _systemStats);
+            _systemStats,
+            _tray);
         MainWindow = window;
         window.Show();
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _tray?.Dispose();
         _systemStats?.Dispose();
         _updates?.Dispose();
         _weather?.Dispose();
