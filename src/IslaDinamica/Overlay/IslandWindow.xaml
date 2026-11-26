@@ -24,7 +24,7 @@
             </DoubleAnimation>
             <DoubleAnimation Storyboard.TargetName="Pill"
                              Storyboard.TargetProperty="Height"
-                             To="88"
+                             To="108"
                              Duration="0:0:0.28">
                 <DoubleAnimation.EasingFunction>
                     <CubicEase EasingMode="EaseOut" />
@@ -44,7 +44,7 @@
         <Storyboard x:Key="CollapseStoryboard">
             <DoubleAnimation Storyboard.TargetName="Pill"
                              Storyboard.TargetProperty="Width"
-                             To="128"
+                             To="156"
                              Duration="0:0:0.24">
                 <DoubleAnimation.EasingFunction>
                     <CubicEase EasingMode="EaseInOut" />
@@ -73,16 +73,16 @@
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Foreground" Value="White" />
-            <Setter Property="Width" Value="36" />
-            <Setter Property="Height" Value="36" />
+            <Setter Property="Width" Value="32" />
+            <Setter Property="Height" Value="32" />
             <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="FontSize" Value="14" />
+            <Setter Property="FontSize" Value="13" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="Root"
                                 Background="{TemplateBinding Background}"
-                                CornerRadius="18"
+                                CornerRadius="16"
                                 Padding="0">
                             <ContentPresenter HorizontalAlignment="Center"
                                               VerticalAlignment="Center" />
@@ -105,7 +105,7 @@
           Background="Transparent"
           MouseLeftButtonDown="OnPillMouseLeftButtonDown">
         <Border x:Name="Pill"
-                Width="128"
+                Width="156"
                 Height="36"
                 HorizontalAlignment="Center"
                 VerticalAlignment="Top"
@@ -118,12 +118,30 @@
             <Border.ContextMenu>
                 <ContextMenu>
                     <MenuItem Header="Ajustes de notificaciones…" Click="OnOpenNotificationSettings" />
+                    <Separator />
+                    <MenuItem Header="Buscar actualizaciones" Click="OnCheckUpdates" />
+                    <MenuItem x:Name="OpenUpdateMenuItem"
+                              Header="Abrir descarga de actualización"
+                              Click="OnOpenUpdate"
+                              IsEnabled="False" />
                 </ContextMenu>
             </Border.ContextMenu>
             <Grid>
-                <Grid x:Name="CollapsedContent"
-                      HorizontalAlignment="Center"
-                      VerticalAlignment="Center">
+                <StackPanel x:Name="CollapsedContent"
+                            Orientation="Horizontal"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Margin="10,0">
+                    <Border x:Name="CollapsedIconHost"
+                            Width="22"
+                            Height="22"
+                            CornerRadius="11"
+                            ClipToBounds="True"
+                            Margin="0,0,8,0"
+                            Visibility="Collapsed">
+                        <Image x:Name="CollapsedIcon"
+                               Stretch="UniformToFill" />
+                    </Border>
                     <TextBlock x:Name="CollapsedLabel"
                                Text="12:00"
                                Foreground="White"
@@ -131,52 +149,20 @@
                                FontWeight="SemiBold"
                                TextTrimming="CharacterEllipsis"
                                MaxWidth="108"
-                               HorizontalAlignment="Center"
                                VerticalAlignment="Center" />
-                </Grid>
+                </StackPanel>
 
-                <Grid x:Name="ExpandedContent"
-                      Opacity="0"
-                      IsHitTestVisible="False"
-                      Margin="16,10">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                    </Grid.RowDefinitions>
-
-                    <StackPanel Grid.Row="0" VerticalAlignment="Center">
-                        <TextBlock x:Name="AppNameLabel"
-                                   Text=""
-                                   Foreground="#99FFFFFF"
-                                   FontSize="11"
-                                   TextTrimming="CharacterEllipsis"
-                                   MaxWidth="340"
-                                   Visibility="Collapsed" />
-                        <TextBlock x:Name="TitleLabel"
-                                   Text=""
-                                   Foreground="White"
-                                   FontSize="14"
-                                   FontWeight="SemiBold"
-                                   TextTrimming="CharacterEllipsis"
-                                   TextWrapping="NoWrap"
-                                   MaxWidth="340" />
-                        <TextBlock x:Name="ArtistLabel"
-                                   Text=""
-                                   Foreground="#CCFFFFFF"
-                                   FontSize="12"
-                                   TextTrimming="CharacterEllipsis"
-                                   TextWrapping="Wrap"
-                                   MaxHeight="36"
-                                   MaxWidth="340"
-                                   Margin="0,2,0,0" />
-                    </StackPanel>
-
+                <DockPanel x:Name="ExpandedContent"
+                           Opacity="0"
+                           IsHitTestVisible="False"
+                           Margin="14,10,14,8"
+                           LastChildFill="True">
                     <StackPanel x:Name="MediaControls"
-                                Grid.Row="1"
+                                DockPanel.Dock="Bottom"
                                 Orientation="Horizontal"
                                 HorizontalAlignment="Center"
-                                VerticalAlignment="Center"
-                                Margin="0,4,0,0">
+                                Height="32"
+                                Margin="0,6,0,0">
                         <Button x:Name="PreviousButton"
                                 Style="{StaticResource IslandButton}"
                                 Content="⏮"
@@ -191,7 +177,51 @@
                                 Content="⏭"
                                 Click="OnNextClick" />
                     </StackPanel>
-                </Grid>
+
+                    <Grid ClipToBounds="True" VerticalAlignment="Top">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <Border x:Name="ExpandedIconHost"
+                                Grid.Column="0"
+                                Width="40"
+                                Height="40"
+                                CornerRadius="10"
+                                ClipToBounds="True"
+                                Margin="0,0,10,0"
+                                Visibility="Collapsed"
+                                VerticalAlignment="Center">
+                            <Image x:Name="ExpandedIcon"
+                                   Stretch="UniformToFill" />
+                        </Border>
+
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock x:Name="AppNameLabel"
+                                       Text=""
+                                       Foreground="#99FFFFFF"
+                                       FontSize="11"
+                                       TextTrimming="CharacterEllipsis"
+                                       TextWrapping="NoWrap"
+                                       Visibility="Collapsed" />
+                            <TextBlock x:Name="TitleLabel"
+                                       Text=""
+                                       Foreground="White"
+                                       FontSize="13"
+                                       FontWeight="SemiBold"
+                                       TextTrimming="CharacterEllipsis"
+                                       TextWrapping="NoWrap" />
+                            <TextBlock x:Name="ArtistLabel"
+                                       Text=""
+                                       Foreground="#CCFFFFFF"
+                                       FontSize="12"
+                                       TextTrimming="CharacterEllipsis"
+                                       TextWrapping="NoWrap"
+                                       Margin="0,2,0,0" />
+                        </StackPanel>
+                    </Grid>
+                </DockPanel>
             </Grid>
         </Border>
     </Grid>

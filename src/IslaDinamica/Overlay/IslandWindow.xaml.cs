@@ -1,8 +1,11 @@
+using System.Diagnostics;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using IslaDinamica.Native;
 using IslaDinamica.Services;
@@ -13,13 +16,15 @@ namespace IslaDinamica.Overlay;
 public partial class IslandWindow : Window
 {
     private const double WindowWidth = 440;
-    private const double WindowHeight = 140;
+    private const double WindowHeight = 160;
     private const double PillTopMargin = 10;
     private static readonly TimeSpan NotificationFlashDuration = TimeSpan.FromSeconds(4);
 
     private readonly MediaSessionService _media;
     private readonly NotificationListenerService _notifications;
     private readonly NotificationPreferencesStore _notificationPrefs;
+    private readonly WeatherService _weather;
+    private readonly GitHubUpdateService _updates;
     private readonly DispatcherTimer _clockTimer;
     private readonly DispatcherTimer _hoverTimer;
     private readonly DispatcherTimer _flashTimer;
@@ -33,21 +38,29 @@ public partial class IslandWindow : Window
     private bool _stylesApplied;
     private HwndSource? _hwndSource;
     private MediaSnapshot _snapshot = MediaSnapshot.Empty;
+    private WeatherSnapshot _weatherSnapshot = WeatherSnapshot.Empty;
     private IslandNotification? _flashNotification;
+    private UpdateInfo? _pendingUpdate;
     private NotificationSettingsWindow? _settingsWindow;
 
     public IslandWindow(
         MediaSessionService media,
         NotificationListenerService notifications,
-        NotificationPreferencesStore notificationPrefs)
+        NotificationPreferencesStore notificationPrefs,
+        WeatherService weather,
+        GitHubUpdateService updates)
     {
         InitializeComponent();
 
         _media = media;
         _notifications = notifications;
         _notificationPrefs = notificationPrefs;
+        _weather = weather;
+        _updates = updates;
         _media.Changed += OnMediaChanged;
         _notifications.Received += OnNotificationReceived;
+        _weather.Changed += OnWeatherChanged;
+        _updates.UpdateAvailable += OnUpdateAvailable;
 
         _expandStoryboard = (Storyboard)FindResource("ExpandStoryboard");
         _collapseStoryboard = (Storyboard)FindResource("CollapseStoryboard");
@@ -104,6 +117,10 @@ public partial class IslandWindow : Window
         await _media.StartAsync();
         ApplySnapshot(_media.Current);
         await _notifications.StartAsync();
+        await _weather.StartAsync();
+        ApplyWeather(_weather.Current);
+        await _updates.StartAsync();
+        RefreshUpdateMenu();
     }
 
     private void OnClosed(object? sender, EventArgs e)
@@ -113,10 +130,86 @@ public partial class IslandWindow : Window
         _flashTimer.Stop();
         _media.Changed -= OnMediaChanged;
         _notifications.Received -= OnNotificationReceived;
+        _weather.Changed -= OnWeatherChanged;
+        _updates.UpdateAvailable -= OnUpdateAvailable;
         _hwndSource?.RemoveHook(WndProc);
         _media.Dispose();
         _notifications.Dispose();
+        _weather.Dispose();
+        _updates.Dispose();
         _settingsWindow?.Close();
+    }
+
+    private void OnUpdateAvailable(object? sender, UpdateInfo update)
+    {
+        _pendingUpdate = update;
+        RefreshUpdateMenu();
+        BeginNotificationFlash(new IslandNotification(
+            AppId: "IslaDinamica.Update",
+            AppName: "Isla Dinámica",
+            Title: "Actualización disponible",
+            Body: $"{update.CurrentVersion} → {update.LatestVersion}",
+            CreatedAt: DateTimeOffset.Now,
+            NativeId: 0,
+            ArtworkBytes: null));
+    }
+
+    private async void OnCheckUpdates(object sender, RoutedEventArgs e)
+    {
+        var result = await _updates.CheckAsync(announceIfUpToDate: true);
+        if (!result.IsAvailable)
+        {
+            _pendingUpdate = null;
+            RefreshUpdateMenu();
+            BeginNotificationFlash(new IslandNotification(
+                AppId: "IslaDinamica.Update",
+                AppName: "Isla Dinámica",
+                Title: "Estás al día",
+                Body: $"Versión {_updates.CurrentVersion}",
+                CreatedAt: DateTimeOffset.Now,
+                NativeId: 0,
+                ArtworkBytes: null));
+        }
+        // If available, UpdateAvailable event already flashes the island.
+    }
+
+    private void OnOpenUpdate(object sender, RoutedEventArgs e)
+    {
+        var url = _pendingUpdate?.InstallerUrl ?? _pendingUpdate?.ReleaseUrl;
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            return;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = url,
+                UseShellExecute = true
+            });
+        }
+        catch
+        {
+            // Ignore browser launch failures.
+        }
+    }
+
+    private void RefreshUpdateMenu()
+    {
+        var available = _pendingUpdate?.IsAvailable == true
+            || _updates.LastResult.IsAvailable;
+        if (available && _pendingUpdate is null)
+        {
+            _pendingUpdate = _updates.LastResult;
+        }
+
+        OpenUpdateMenuItem.IsEnabled = available
+            && (!string.IsNullOrWhiteSpace(_pendingUpdate?.InstallerUrl)
+                || !string.IsNullOrWhiteSpace(_pendingUpdate?.ReleaseUrl));
+        OpenUpdateMenuItem.Header = available
+            ? $"Abrir descarga ({_pendingUpdate!.LatestVersion})"
+            : "Abrir descarga de actualización";
     }
 
     private void OnMediaChanged(object? sender, MediaSnapshot snapshot)
@@ -124,9 +217,29 @@ public partial class IslandWindow : Window
         ApplySnapshot(snapshot);
     }
 
+    private void OnWeatherChanged(object? sender, WeatherSnapshot snapshot)
+    {
+        ApplyWeather(snapshot);
+    }
+
     private void OnNotificationReceived(object? sender, IslandNotification notification)
     {
         BeginNotificationFlash(notification);
+    }
+
+    private void ApplyWeather(WeatherSnapshot snapshot)
+    {
+        _weatherSnapshot = snapshot;
+        if (_flashActive)
+        {
+            return;
+        }
+
+        RefreshCollapsedLabel();
+        if (!_snapshot.HasSession)
+        {
+            RefreshIdlePresentation();
+        }
     }
 
     private void BeginNotificationFlash(IslandNotification notification)
@@ -139,6 +252,7 @@ public partial class IslandWindow : Window
         TitleLabel.Text = string.IsNullOrWhiteSpace(notification.Title) ? notification.AppName : notification.Title;
         ArtistLabel.Text = notification.Body;
         MediaControls.Visibility = Visibility.Collapsed;
+        SetArtwork(notification.ArtworkBytes);
         CollapsedLabel.Text = TitleLabel.Text;
 
         Expand();
@@ -180,26 +294,87 @@ public partial class IslandWindow : Window
             return;
         }
 
-        RefreshCollapsedLabel();
-        AppNameLabel.Visibility = Visibility.Collapsed;
-        MediaControls.Visibility = Visibility.Visible;
-
         if (snapshot.HasSession)
         {
+            RefreshCollapsedLabel();
+            AppNameLabel.Visibility = Visibility.Collapsed;
+            MediaControls.Visibility = Visibility.Visible;
             TitleLabel.Text = string.IsNullOrWhiteSpace(snapshot.Title) ? "Reproduciendo" : snapshot.Title;
             ArtistLabel.Text = string.IsNullOrWhiteSpace(snapshot.Artist) ? " " : snapshot.Artist;
             PlayPauseButton.Content = snapshot.IsPlaying ? "⏸" : "▶";
-        }
-        else
-        {
-            TitleLabel.Text = DateTime.Now.ToString("HH:mm");
-            ArtistLabel.Text = DateTime.Now.ToString("dddd d MMMM");
-            PlayPauseButton.Content = "▶";
+            PreviousButton.IsEnabled = snapshot.CanSkipPrevious;
+            PlayPauseButton.IsEnabled = snapshot.CanPlayPause;
+            NextButton.IsEnabled = snapshot.CanSkipNext;
+            SetArtwork(snapshot.ArtworkBytes);
+            return;
         }
 
-        PreviousButton.IsEnabled = snapshot.CanSkipPrevious;
-        PlayPauseButton.IsEnabled = snapshot.CanPlayPause;
-        NextButton.IsEnabled = snapshot.CanSkipNext;
+        RefreshIdlePresentation();
+    }
+
+    private void RefreshIdlePresentation()
+    {
+        RefreshCollapsedLabel();
+        AppNameLabel.Visibility = Visibility.Collapsed;
+        MediaControls.Visibility = Visibility.Collapsed;
+        PreviousButton.IsEnabled = false;
+        PlayPauseButton.IsEnabled = false;
+        NextButton.IsEnabled = false;
+        SetArtwork(null);
+
+        if (_weatherSnapshot.HasData)
+        {
+            TitleLabel.Text = $"{_weatherSnapshot.TemperatureC:0}° {_weatherSnapshot.Condition}";
+            ArtistLabel.Text = string.IsNullOrWhiteSpace(_weatherSnapshot.PlaceName)
+                ? DateTime.Now.ToString("HH:mm")
+                : $"{_weatherSnapshot.PlaceName} · {DateTime.Now:HH:mm}";
+            return;
+        }
+
+        TitleLabel.Text = DateTime.Now.ToString("HH:mm");
+        ArtistLabel.Text = DateTime.Now.ToString("dddd d MMMM");
+    }
+
+    private void SetArtwork(byte[]? bytes)
+    {
+        var image = ToImageSource(bytes);
+        if (image is null)
+        {
+            CollapsedIcon.Source = null;
+            ExpandedIcon.Source = null;
+            CollapsedIconHost.Visibility = Visibility.Collapsed;
+            ExpandedIconHost.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        CollapsedIcon.Source = image;
+        ExpandedIcon.Source = image;
+        CollapsedIconHost.Visibility = Visibility.Visible;
+        ExpandedIconHost.Visibility = Visibility.Visible;
+    }
+
+    private static ImageSource? ToImageSource(byte[]? bytes)
+    {
+        if (bytes is null || bytes.Length == 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            var image = new BitmapImage();
+            using var stream = new MemoryStream(bytes);
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.StreamSource = stream;
+            image.EndInit();
+            image.Freeze();
+            return image;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private void RefreshCollapsedLabel()
@@ -209,6 +384,13 @@ public partial class IslandWindow : Window
             CollapsedLabel.Text = string.IsNullOrWhiteSpace(_flashNotification.Title)
                 ? _flashNotification.AppName
                 : _flashNotification.Title;
+            return;
+        }
+
+        // Collapsed pill always prefers weather so it stays visible while media plays.
+        if (_weatherSnapshot.HasData)
+        {
+            CollapsedLabel.Text = _weatherSnapshot.CollapsedText;
             return;
         }
 

@@ -1,5 +1,8 @@
+using System.Runtime.InteropServices.WindowsRuntime;
 using System.Windows.Threading;
+using Windows.ApplicationModel;
 using Windows.Media.Control;
+using Windows.Storage.Streams;
 
 namespace IslaDinamica.Services;
 
@@ -144,6 +147,7 @@ public sealed class MediaSessionService : IDisposable
             var properties = await _session.TryGetMediaPropertiesAsync();
             var playback = _session.GetPlaybackInfo();
             var controls = playback.Controls;
+            var artwork = await LoadArtworkAsync(_session, properties);
 
             return new MediaSnapshot(
                 HasSession: true,
@@ -152,11 +156,74 @@ public sealed class MediaSessionService : IDisposable
                 IsPlaying: playback.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing,
                 CanPlayPause: controls.IsPlayEnabled || controls.IsPauseEnabled,
                 CanSkipNext: controls.IsNextEnabled,
-                CanSkipPrevious: controls.IsPreviousEnabled);
+                CanSkipPrevious: controls.IsPreviousEnabled,
+                ArtworkBytes: artwork);
         }
         catch
         {
             return MediaSnapshot.Empty;
         }
+    }
+
+    private static async Task<byte[]?> LoadArtworkAsync(
+        GlobalSystemMediaTransportControlsSession session,
+        GlobalSystemMediaTransportControlsSessionMediaProperties? properties)
+    {
+        try
+        {
+            if (properties?.Thumbnail is not null)
+            {
+                var bytes = await ReadRefStreamAsync(properties.Thumbnail).ConfigureAwait(false);
+                if (bytes is { Length: > 0 })
+                {
+                    return bytes;
+                }
+            }
+        }
+        catch
+        {
+            // Fall through to app logo.
+        }
+
+        try
+        {
+            var aumid = session.SourceAppUserModelId;
+            if (string.IsNullOrWhiteSpace(aumid))
+            {
+                return null;
+            }
+
+            AppInfo? appInfo = null;
+            try
+            {
+                appInfo = AppInfo.GetFromAppUserModelId(aumid);
+            }
+            catch
+            {
+                // Shell fallback still works with AUMID alone.
+            }
+
+            return await AppIconLoader.LoadAsync(aumid, appInfo).ConfigureAwait(false);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static async Task<byte[]?> ReadRefStreamAsync(IRandomAccessStreamReference reference)
+    {
+        using var stream = await reference.OpenReadAsync();
+        if (stream.Size == 0 || stream.Size > 2_000_000)
+        {
+            return null;
+        }
+
+        var reader = new DataReader(stream.GetInputStreamAt(0));
+        await reader.LoadAsync((uint)stream.Size);
+        var buffer = new byte[stream.Size];
+        reader.ReadBytes(buffer);
+        reader.Dispose();
+        return buffer;
     }
 }

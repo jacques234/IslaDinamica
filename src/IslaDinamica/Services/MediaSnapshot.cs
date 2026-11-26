@@ -7,7 +7,8 @@ public sealed record MediaSnapshot(
     bool IsPlaying,
     bool CanPlayPause,
     bool CanSkipNext,
-    bool CanSkipPrevious)
+    bool CanSkipPrevious,
+    byte[]? ArtworkBytes)
 {
     public static MediaSnapshot Empty { get; } = new(
         HasSession: false,
@@ -16,5 +17,6 @@ public sealed record MediaSnapshot(
         IsPlaying: false,
         CanPlayPause: false,
         CanSkipNext: false,
-        CanSkipPrevious: false);
+        CanSkipPrevious: false,
+        ArtworkBytes: null);
 }

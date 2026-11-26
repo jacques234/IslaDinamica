@@ -13,6 +13,8 @@ public partial class App : Application
     private MediaSessionService? _media;
     private NotificationPreferencesStore? _notificationPrefs;
     private NotificationListenerService? _notifications;
+    private WeatherService? _weather;
+    private GitHubUpdateService? _updates;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -28,14 +30,18 @@ public partial class App : Application
         _media = new MediaSessionService(Dispatcher);
         _notificationPrefs = new NotificationPreferencesStore();
         _notifications = new NotificationListenerService(Dispatcher, _notificationPrefs);
+        _weather = new WeatherService(Dispatcher);
+        _updates = new GitHubUpdateService(Dispatcher, UpdateFeedOptions.Load());
 
-        var window = new IslandWindow(_media, _notifications, _notificationPrefs);
+        var window = new IslandWindow(_media, _notifications, _notificationPrefs, _weather, _updates);
         MainWindow = window;
         window.Show();
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _updates?.Dispose();
+        _weather?.Dispose();
         _notifications?.Dispose();
         _media?.Dispose();
         _mutex?.ReleaseMutex();

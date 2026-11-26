@@ -9,6 +9,15 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <RootNamespace>IslaDinamica</RootNamespace>
     <AssemblyName>IslaDinamica</AssemblyName>
+    <Version>0.1.0</Version>
+    <Product>Isla Dinámica</Product>
+    <Company>IslaDinamica</Company>
+    <Description>Isla flotante para Windows con clima, medios y notificaciones.</Description>
   </PropertyGroup>
 
+  <ItemGroup>
+    <None Update="update-feed.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
+

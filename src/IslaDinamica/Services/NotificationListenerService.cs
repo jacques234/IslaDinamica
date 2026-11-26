@@ -207,7 +207,7 @@ public sealed class NotificationListenerService : IDisposable
                 currentIds.Add(item.Id);
                 if (_seenIds.Add(item.Id))
                 {
-                    EmitIfAllowed(item);
+                    await EmitIfAllowedAsync(item).ConfigureAwait(true);
                 }
             }
 
@@ -232,7 +232,7 @@ public sealed class NotificationListenerService : IDisposable
             var match = all.FirstOrDefault(n => n.Id == id);
             if (match is not null)
             {
-                EmitIfAllowed(match);
+                await EmitIfAllowedAsync(match).ConfigureAwait(true);
             }
         }
         catch (Exception ex)
@@ -241,9 +241,9 @@ public sealed class NotificationListenerService : IDisposable
         }
     }
 
-    private void EmitIfAllowed(UserNotification notification)
+    private async Task EmitIfAllowedAsync(UserNotification notification)
     {
-        var mapped = Map(notification);
+        var mapped = await MapAsync(notification).ConfigureAwait(true);
         if (mapped is null)
         {
             return;
@@ -257,7 +257,7 @@ public sealed class NotificationListenerService : IDisposable
         Received?.Invoke(this, mapped);
     }
 
-    private static IslandNotification? Map(UserNotification notification)
+    private static async Task<IslandNotification?> MapAsync(UserNotification notification)
     {
         try
         {
@@ -278,12 +278,15 @@ public sealed class NotificationListenerService : IDisposable
                 }
             }
 
+            var artwork = await AppIconLoader.LoadAsync(appId, appInfo).ConfigureAwait(false);
+
             return NotificationToastMapper.TryCreate(
                 appId,
                 appName,
                 texts,
                 notification.CreationTime,
-                notification.Id);
+                notification.Id,
+                artwork);
         }
         catch (Exception ex)
         {

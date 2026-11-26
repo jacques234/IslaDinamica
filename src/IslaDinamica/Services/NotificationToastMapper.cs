@@ -7,7 +7,8 @@ public static class NotificationToastMapper
         string appName,
         IReadOnlyList<string> textLines,
         DateTimeOffset createdAt,
-        uint nativeId)
+        uint nativeId,
+        byte[]? artworkBytes = null)
     {
         if (string.IsNullOrWhiteSpace(appId))
         {
@@ -30,7 +31,8 @@ public static class NotificationToastMapper
             Title: title,
             Body: body,
             CreatedAt: createdAt,
-            NativeId: nativeId);
+            NativeId: nativeId,
+            ArtworkBytes: artworkBytes);
     }
 
     public static bool ShouldEmit(IslandNotification notification, NotificationPreferencesStore store)
