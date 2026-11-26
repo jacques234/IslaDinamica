@@ -6,38 +6,48 @@ using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using IslaDinamica.Native;
 using IslaDinamica.Services;
+using IslaDinamica.Settings;
 
 namespace IslaDinamica.Overlay;
 
 public partial class IslandWindow : Window
 {
-    private const double CollapsedWidth = 128;
-    private const double CollapsedHeight = 36;
-    private const double ExpandedWidth = 380;
-    private const double ExpandedHeight = 88;
     private const double WindowWidth = 440;
     private const double WindowHeight = 140;
     private const double PillTopMargin = 10;
+    private static readonly TimeSpan NotificationFlashDuration = TimeSpan.FromSeconds(4);
 
     private readonly MediaSessionService _media;
+    private readonly NotificationListenerService _notifications;
+    private readonly NotificationPreferencesStore _notificationPrefs;
     private readonly DispatcherTimer _clockTimer;
     private readonly DispatcherTimer _hoverTimer;
+    private readonly DispatcherTimer _flashTimer;
     private readonly Storyboard _expandStoryboard;
     private readonly Storyboard _collapseStoryboard;
 
     private bool _isExpanded;
     private bool _isPinned;
     private bool _isHovering;
+    private bool _flashActive;
     private bool _stylesApplied;
     private HwndSource? _hwndSource;
     private MediaSnapshot _snapshot = MediaSnapshot.Empty;
+    private IslandNotification? _flashNotification;
+    private NotificationSettingsWindow? _settingsWindow;
 
-    public IslandWindow(MediaSessionService media)
+    public IslandWindow(
+        MediaSessionService media,
+        NotificationListenerService notifications,
+        NotificationPreferencesStore notificationPrefs)
     {
         InitializeComponent();
 
         _media = media;
+        _notifications = notifications;
+        _notificationPrefs = notificationPrefs;
         _media.Changed += OnMediaChanged;
+        _notifications.Received += OnNotificationReceived;
 
         _expandStoryboard = (Storyboard)FindResource("ExpandStoryboard");
         _collapseStoryboard = (Storyboard)FindResource("CollapseStoryboard");
@@ -58,12 +68,17 @@ public partial class IslandWindow : Window
         };
         _clockTimer.Tick += (_, _) => RefreshCollapsedLabel();
 
-        // WS_EX_NOACTIVATE overlays often miss WPF MouseEnter; poll the cursor instead.
         _hoverTimer = new DispatcherTimer
         {
             Interval = TimeSpan.FromMilliseconds(32)
         };
         _hoverTimer.Tick += (_, _) => UpdateHoverState();
+
+        _flashTimer = new DispatcherTimer
+        {
+            Interval = NotificationFlashDuration
+        };
+        _flashTimer.Tick += OnFlashTimerTick;
 
         Width = WindowWidth;
         Height = WindowHeight;
@@ -88,15 +103,20 @@ public partial class IslandWindow : Window
         RefreshCollapsedLabel();
         await _media.StartAsync();
         ApplySnapshot(_media.Current);
+        await _notifications.StartAsync();
     }
 
     private void OnClosed(object? sender, EventArgs e)
     {
         _clockTimer.Stop();
         _hoverTimer.Stop();
+        _flashTimer.Stop();
         _media.Changed -= OnMediaChanged;
+        _notifications.Received -= OnNotificationReceived;
         _hwndSource?.RemoveHook(WndProc);
         _media.Dispose();
+        _notifications.Dispose();
+        _settingsWindow?.Close();
     }
 
     private void OnMediaChanged(object? sender, MediaSnapshot snapshot)
@@ -104,10 +124,65 @@ public partial class IslandWindow : Window
         ApplySnapshot(snapshot);
     }
 
+    private void OnNotificationReceived(object? sender, IslandNotification notification)
+    {
+        BeginNotificationFlash(notification);
+    }
+
+    private void BeginNotificationFlash(IslandNotification notification)
+    {
+        _flashNotification = notification;
+        _flashActive = true;
+
+        AppNameLabel.Text = notification.AppName;
+        AppNameLabel.Visibility = Visibility.Visible;
+        TitleLabel.Text = string.IsNullOrWhiteSpace(notification.Title) ? notification.AppName : notification.Title;
+        ArtistLabel.Text = notification.Body;
+        MediaControls.Visibility = Visibility.Collapsed;
+        CollapsedLabel.Text = TitleLabel.Text;
+
+        Expand();
+        _flashTimer.Stop();
+        _flashTimer.Start();
+    }
+
+    private void OnFlashTimerTick(object? sender, EventArgs e)
+    {
+        _flashTimer.Stop();
+        EndNotificationFlash();
+    }
+
+    private void EndNotificationFlash()
+    {
+        if (!_flashActive)
+        {
+            return;
+        }
+
+        _flashActive = false;
+        _flashNotification = null;
+        AppNameLabel.Visibility = Visibility.Collapsed;
+        MediaControls.Visibility = Visibility.Visible;
+        ApplySnapshot(_snapshot);
+
+        if (!_isPinned && !_isHovering)
+        {
+            Collapse();
+        }
+    }
+
     private void ApplySnapshot(MediaSnapshot snapshot)
     {
         _snapshot = snapshot;
+
+        if (_flashActive)
+        {
+            return;
+        }
+
         RefreshCollapsedLabel();
+        AppNameLabel.Visibility = Visibility.Collapsed;
+        MediaControls.Visibility = Visibility.Visible;
 
         if (snapshot.HasSession)
         {
@@ -129,6 +204,14 @@ public partial class IslandWindow : Window
 
     private void RefreshCollapsedLabel()
     {
+        if (_flashActive && _flashNotification is not null)
+        {
+            CollapsedLabel.Text = string.IsNullOrWhiteSpace(_flashNotification.Title)
+                ? _flashNotification.AppName
+                : _flashNotification.Title;
+            return;
+        }
+
         if (_snapshot.HasSession && !string.IsNullOrWhiteSpace(_snapshot.Title))
         {
             CollapsedLabel.Text = _snapshot.Title;
@@ -164,6 +247,22 @@ public partial class IslandWindow : Window
         {
             Collapse();
         }
+    }
+
+    private void OnOpenNotificationSettings(object sender, RoutedEventArgs e)
+    {
+        if (_settingsWindow is { IsVisible: true })
+        {
+            _settingsWindow.Activate();
+            return;
+        }
+
+        _settingsWindow = new NotificationSettingsWindow(_notifications, _notificationPrefs)
+        {
+            Owner = this
+        };
+        _settingsWindow.Closed += (_, _) => _settingsWindow = null;
+        _settingsWindow.Show();
     }
 
     private void UpdateHoverState()
@@ -206,9 +305,14 @@ public partial class IslandWindow : Window
         {
             Expand();
         }
-        else if (!_isPinned)
+        else if (!_isPinned && !_flashActive)
         {
             Collapse();
+        }
+        else if (!_isPinned && _flashActive && !_flashTimer.IsEnabled)
+        {
+            // Flash finished while hovering; collapse when the pointer leaves.
+            EndNotificationFlash();
         }
     }
 
@@ -309,7 +413,6 @@ public partial class IslandWindow : Window
             return;
         }
 
-        var workWidth = info.Work.Right - info.Work.Left;
         var source = PresentationSource.FromVisual(this);
         var transform = source?.CompositionTarget?.TransformFromDevice ?? Matrix.Identity;
         var workLeft = transform.Transform(new System.Windows.Point(info.Work.Left, info.Work.Top));
@@ -344,7 +447,6 @@ public partial class IslandWindow : Window
 
         if (point.X >= pillLeft && point.X <= pillRight && point.Y >= pillTop && point.Y <= pillBottom)
         {
-            // Let WPF hit-test the pill so MouseEnter/Leave and controls keep working.
             return IntPtr.Zero;
         }
 

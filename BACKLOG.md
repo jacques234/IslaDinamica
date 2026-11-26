@@ -1,13 +1,14 @@
 # Backlog — Isla Dinámica
 
-Estado actual: cápsula flotante + reproductor de medios (SMTC).
+Estado actual: cápsula flotante + reproductor de medios (SMTC) + flash de notificaciones con filtro por app.
 
 ## Pendiente
 
 ### Notificaciones de Windows
-- [ ] Interceptar o reflejar toasts del sistema en la isla
+- [x] Reflejar toasts del sistema en la isla (~4 s, estilo iPhone)
+- [x] Filtro por aplicación (ajustes)
 - [ ] Historial breve y descartar
-- [ ] Nota: puede requerir app empaquetada y permiso del usuario
+- [ ] Acciones del toast (botones)
 
 ### HUD de sistema
 - [ ] Volumen del sistema (y, si cabe, por app)
@@ -21,7 +22,7 @@ Estado actual: cápsula flotante + reproductor de medios (SMTC).
 
 ### App
 - [ ] Arranque con Windows
-- [ ] Ventana de ajustes (posición, tamaño, módulos activos)
+- [ ] Ventana de ajustes general (posición, tamaño, módulos activos)
 - [ ] Más módulos enchufables a la cápsula
 
 ## Hecho
@@ -30,3 +31,4 @@ Estado actual: cápsula flotante + reproductor de medios (SMTC).
 - [x] Sesión de medios: título, artista, anterior / pausa / siguiente
 - [x] Clic transparente fuera de la pastilla
 - [x] Una sola instancia
+- [x] Notificaciones con permiso de Windows, poll fallback y preferencias locales

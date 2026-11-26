@@ -115,6 +115,11 @@
                 ClipToBounds="True"
                 MouseEnter="OnPillMouseEnter"
                 MouseLeave="OnPillMouseLeave">
+            <Border.ContextMenu>
+                <ContextMenu>
+                    <MenuItem Header="Ajustes de notificaciones…" Click="OnOpenNotificationSettings" />
+                </ContextMenu>
+            </Border.ContextMenu>
             <Grid>
                 <Grid x:Name="CollapsedContent"
                       HorizontalAlignment="Center"
@@ -140,23 +145,34 @@
                     </Grid.RowDefinitions>
 
                     <StackPanel Grid.Row="0" VerticalAlignment="Center">
+                        <TextBlock x:Name="AppNameLabel"
+                                   Text=""
+                                   Foreground="#99FFFFFF"
+                                   FontSize="11"
+                                   TextTrimming="CharacterEllipsis"
+                                   MaxWidth="340"
+                                   Visibility="Collapsed" />
                         <TextBlock x:Name="TitleLabel"
                                    Text=""
                                    Foreground="White"
                                    FontSize="14"
                                    FontWeight="SemiBold"
                                    TextTrimming="CharacterEllipsis"
+                                   TextWrapping="NoWrap"
                                    MaxWidth="340" />
                         <TextBlock x:Name="ArtistLabel"
                                    Text=""
                                    Foreground="#CCFFFFFF"
                                    FontSize="12"
                                    TextTrimming="CharacterEllipsis"
+                                   TextWrapping="Wrap"
+                                   MaxHeight="36"
                                    MaxWidth="340"
                                    Margin="0,2,0,0" />
                     </StackPanel>
 
-                    <StackPanel Grid.Row="1"
+                    <StackPanel x:Name="MediaControls"
+                                Grid.Row="1"
                                 Orientation="Horizontal"
                                 HorizontalAlignment="Center"
                                 VerticalAlignment="Center"
