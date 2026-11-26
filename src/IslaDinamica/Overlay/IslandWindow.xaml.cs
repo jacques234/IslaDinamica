@@ -16,15 +16,21 @@ namespace IslaDinamica.Overlay;
 public partial class IslandWindow : Window
 {
     private const double WindowWidth = 440;
-    private const double WindowHeight = 160;
+    private const double WindowHeight = 180;
     private const double PillTopMargin = 10;
     private static readonly TimeSpan NotificationFlashDuration = TimeSpan.FromSeconds(4);
+    private static readonly Brush StatsNormalBrush = CreateFrozenBrush("#CCFFFFFF");
+    private static readonly Brush StatsElevatedBrush = CreateFrozenBrush("#FFFFB020");
+    private static readonly Brush StatsCriticalBrush = CreateFrozenBrush("#FFFF3B30");
+    private static readonly Brush BorderElevatedBrush = CreateFrozenBrush("#FFFFB020");
+    private static readonly Brush BorderCriticalBrush = CreateFrozenBrush("#FFFF3B30");
 
     private readonly MediaSessionService _media;
     private readonly NotificationListenerService _notifications;
     private readonly NotificationPreferencesStore _notificationPrefs;
     private readonly WeatherService _weather;
     private readonly GitHubUpdateService _updates;
+    private readonly SystemStatsService _systemStats;
     private readonly DispatcherTimer _clockTimer;
     private readonly DispatcherTimer _hoverTimer;
     private readonly DispatcherTimer _flashTimer;
@@ -39,6 +45,7 @@ public partial class IslandWindow : Window
     private HwndSource? _hwndSource;
     private MediaSnapshot _snapshot = MediaSnapshot.Empty;
     private WeatherSnapshot _weatherSnapshot = WeatherSnapshot.Empty;
+    private SystemStatsSnapshot _systemStatsSnapshot = SystemStatsSnapshot.Empty;
     private IslandNotification? _flashNotification;
     private UpdateInfo? _pendingUpdate;
     private NotificationSettingsWindow? _settingsWindow;
@@ -48,7 +55,8 @@ public partial class IslandWindow : Window
         NotificationListenerService notifications,
         NotificationPreferencesStore notificationPrefs,
         WeatherService weather,
-        GitHubUpdateService updates)
+        GitHubUpdateService updates,
+        SystemStatsService systemStats)
     {
         InitializeComponent();
 
@@ -57,10 +65,12 @@ public partial class IslandWindow : Window
         _notificationPrefs = notificationPrefs;
         _weather = weather;
         _updates = updates;
+        _systemStats = systemStats;
         _media.Changed += OnMediaChanged;
         _notifications.Received += OnNotificationReceived;
         _weather.Changed += OnWeatherChanged;
         _updates.UpdateAvailable += OnUpdateAvailable;
+        _systemStats.Changed += OnSystemStatsChanged;
 
         _expandStoryboard = (Storyboard)FindResource("ExpandStoryboard");
         _collapseStoryboard = (Storyboard)FindResource("CollapseStoryboard");
@@ -121,6 +131,8 @@ public partial class IslandWindow : Window
         ApplyWeather(_weather.Current);
         await _updates.StartAsync();
         RefreshUpdateMenu();
+        _systemStats.Start();
+        ApplySystemStats(_systemStats.Current);
     }
 
     private void OnClosed(object? sender, EventArgs e)
@@ -132,12 +144,65 @@ public partial class IslandWindow : Window
         _notifications.Received -= OnNotificationReceived;
         _weather.Changed -= OnWeatherChanged;
         _updates.UpdateAvailable -= OnUpdateAvailable;
+        _systemStats.Changed -= OnSystemStatsChanged;
         _hwndSource?.RemoveHook(WndProc);
         _media.Dispose();
         _notifications.Dispose();
         _weather.Dispose();
         _updates.Dispose();
+        _systemStats.Dispose();
         _settingsWindow?.Close();
+    }
+
+    private void OnSystemStatsChanged(object? sender, SystemStatsSnapshot snapshot)
+    {
+        ApplySystemStats(snapshot);
+    }
+
+    private void ApplySystemStats(SystemStatsSnapshot snapshot)
+    {
+        _systemStatsSnapshot = snapshot;
+        CpuStatsLabel.Text = snapshot.CpuText;
+        RamStatsLabel.Text = snapshot.RamText;
+        DiskStatsLabel.Text = snapshot.DiskText;
+        CpuStatsLabel.Foreground = BrushForLevel(snapshot.CpuLevel);
+        RamStatsLabel.Foreground = BrushForLevel(snapshot.RamLevel);
+        DiskStatsLabel.Foreground = BrushForLevel(snapshot.DiskLevel);
+        ApplyLoadBorder(snapshot.OverallLevel);
+    }
+
+    private void ApplyLoadBorder(SystemLoadLevel level)
+    {
+        switch (level)
+        {
+            case SystemLoadLevel.Critical:
+                Pill.BorderBrush = BorderCriticalBrush;
+                Pill.BorderThickness = new Thickness(1.5);
+                break;
+            case SystemLoadLevel.Elevated:
+                Pill.BorderBrush = BorderElevatedBrush;
+                Pill.BorderThickness = new Thickness(1.5);
+                break;
+            default:
+                Pill.BorderBrush = Brushes.Transparent;
+                Pill.BorderThickness = new Thickness(0);
+                break;
+        }
+    }
+
+    private static Brush BrushForLevel(SystemLoadLevel level) =>
+        level switch
+        {
+            SystemLoadLevel.Critical => StatsCriticalBrush,
+            SystemLoadLevel.Elevated => StatsElevatedBrush,
+            _ => StatsNormalBrush
+        };
+
+    private static Brush CreateFrozenBrush(string hex)
+    {
+        var brush = (Brush)new BrushConverter().ConvertFromString(hex)!;
+        brush.Freeze();
+        return brush;
     }
 
     private void OnUpdateAvailable(object? sender, UpdateInfo update)
